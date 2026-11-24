@@ -42,30 +42,6 @@ args=(
     --ro /etc/localtime
     --ro /etc/locale.conf
 
-    # Identity (needed for getpwuid / whoami / git)
-    --ro /etc/passwd
-    --ro /etc/group
-
-    # DNS & Network resolution
-    --ro /etc/resolv.conf
-    --ro /run/systemd/resolve      # Destination of resolv.conf symlink
-    --ro /etc/hosts
-    --ro /etc/services
-    --ro /etc/protocols
-    --ro /etc/gai.conf
-
-    # SSL / TLS certificates (excluding /etc/ssl/private)
-    --ro /etc/ssl/certs
-    --ro /etc/pki
-    --ro /etc/ca-certificates
-
-    # Audio
-    --ro /etc/alsa
-    --ro /etc/pipewire
-
-    # Fonts
-    --ro /etc/fonts
-
      # Devices and special filesystems
     --rw /dev/null
     --rw /dev/zero
@@ -204,6 +180,7 @@ args=(
     --env MINGW_W64_CLANG_TARGET
 
     # Rust/Cargo development environment (https://doc.rust-lang.org/cargo/reference/environment-variables.html)
+    --env RUSTUP_HOME
     --env CARGO_HOME
     --env CARGO_LOG
     --env CARGO_TARGET_DIR
@@ -239,8 +216,39 @@ args=(
     --unrestricted-scoped
 )
 
-# Git
-[[ -e $HOME/.gitconfig ]] && args+=(--ro "$HOME"/.gitconfig)
+# Config files/directories
+config_paths=(
+    # Identity (needed for getpwuid / whoami / git)
+    /etc/passwd
+    /etc/group
+
+    # DNS & Network resolution
+    /etc/hosts
+    /etc/resolv.conf
+    /run/systemd/resolve  # Destination of resolv.conf symlink when using systemd-resolved
+    /etc/services
+    /etc/protocols
+    /etc/gai.conf
+
+    # SSL / TLS certificates (excluding /etc/ssl/private)
+    /etc/ssl/certs
+    /etc/pki
+    /etc/ca-certificates
+
+    # Audio
+    /etc/alsa
+    /etc/pipewire
+
+    # Fonts
+    /etc/fonts
+
+    # Git
+    /etc/gitconfig
+    "$HOME"/.gitconfig
+)
+for path in "${config_paths[@]}"; do
+    [[ -e $path ]] && args+=(--ro "$path")
+done
 
 # C/C++ development
 [[ $SOURCES ]] && args+=(--rwx "$SOURCES")
@@ -253,7 +261,10 @@ args+=(--rwx "${GOPATH:-$HOME/.go}")
 [[ $GOMODCACHE ]] && args+=(--rw "$GOMODCACHE")
 
 # Rust development
-args+=(--rwx "${CARGO_HOME:-$HOME/.cargo}")
+rustup_home=${RUSTUP_HOME:-$HOME/.rustup}
+cargo_home=${CARGO_HOME:-$HOME/.cargo}
+[[ -e $rustup_home ]] && args+=(--rwx "$rustup_home")
+[[ -e $cargo_home ]] && args+=(--rwx "$cargo_home")
 [[ $CARGO_TARGET_DIR ]] && args+=(--rwx "$CARGO_TARGET_DIR")
 [[ $SCCACHE_DIR ]] && args+=(--rwx "$SCCACHE_DIR")
 
@@ -270,7 +281,10 @@ args+=(--rw "${NPM_CONFIG_CACHE:-$HOME/.npm}")
 [[ $ANDROID_PREFIX ]] && args+=(--rwx "$ANDROID_PREFIX")
 
 # openQA development
-[[ $OPENQA_BASEDIR ]] &&  args+=(--rwx "$OPENQA_BASEDIR/openqa")
+if [[ $OPENQA_BASEDIR ]]; then
+    args+=(--rwx "$OPENQA_BASEDIR")
+    [[ -e /run/postgresql ]] && args+=(--unix /run/postgresql)
+fi
 
 # Allow using OpenCode
 opencode_paths=(
@@ -293,7 +307,9 @@ if [[ -n $DISPLAY ]]; then
     disp_num=${DISPLAY#*:}
     disp_num=${disp_num%.*}
     socket=/tmp/.X11-unix/X${disp_num}
-    [[ -S $socket ]] && args+=(--unix "$socket" --ro "$HOME"/.Xauthority)
+    auth=$HOME/.Xauthority
+    [[ -S $socket ]] && args+=(--unix "$socket")
+    [[ -f $auth ]] && args+=(--ro "$auth")
 fi
 
 # Allow D-Bus session bus (themes, portals, settings)
