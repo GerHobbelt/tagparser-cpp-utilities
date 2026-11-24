@@ -17,13 +17,11 @@ if [[ $1 == --help ]] || [[ $1 == -h ]] || [[ $1 == --version ]]; then
     exec "$bin" "$1"
 fi
 
+# Allow detecting whether running under landrun
+export CURRENT_LANDRUN_BIN=$bin
+
 # Detect runtime dir
 RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/$UID}
-
-# Use custom sub directory for temporary files
-export TMPDIR=${TMPDIR:-/tmp}/landrun-dev
-export TEMPDIR=$TMPDIR
-mkdir -p "$TMPDIR"
 
 # Allow paths and preserve env variables needed for development
 args=(
@@ -55,16 +53,13 @@ args=(
     --ro /proc
     --ro /sys
 
-    # Writable temp and runtime
-    --env TMPDIR
-    --env TEMPDIR
-    --rwx "$TMPDIR"
+    # Runtime and current directory
     --rwx "$RUNTIME_DIR"
-
-    # Current directory
-    --rw "$PWD"
+    --rwx "$PWD"
 
     # Basic environment
+    --env PWD
+    --env UID
     --env PATH
     --env HOME
     --env TERM
@@ -73,6 +68,8 @@ args=(
     --env XDG_CONFIG_DIRS
     --env LANG
     --env LANGUAGE
+    --env WINEPREFIX
+    --env CURRENT_LANDRUN_BIN
 
     # Graphical environment
     --env DISPLAY
@@ -200,21 +197,40 @@ args=(
     # JavaScript development environment
     --env NPM_CONFIG_CACHE
 
+    # Perl development environment
+    --env PERL5LIB
+
     # openQA development environment
     --env OPENQA_BASEDIR
     --env OPENQA_CONFIG
     --env OPENQA_LOCAL_CODE
+    --env OPENQA_CODEBASE
+    --env OPENQA_BASE_PORT
+    --env NOT_HEADLESS=1
+    --env TEST_PG
 
     # AI keys
     --env ANTHROPIC_API_KEY
     --env OPENAI_API_KEY
     --env GEMINI_API_KEY
     --env OPENCODE_API_KEY
+)
 
-    # Allow networking for API calls and IPC scoping for sockets/signals
+# Allow networking for API calls and IPC scoping for sockets/signals by default
+[[ $LANDRUN_DEV_RESTRICT_NETWORK ]] || args+=(
     --unrestricted-network
     --unrestricted-scoped
 )
+
+# Allow access to /tmp for applications that hardcode this path; otherwise use custom sub directory for temporary files
+if [[ $LANDRUN_DEV_ALLOW_TMP ]]; then
+    args+=(--rwx /tmp)
+else
+    export TMPDIR=${TMPDIR:-/tmp}/landrun-dev
+    export TEMPDIR=$TMPDIR
+    mkdir -p "$TMPDIR"
+    args+=(--env TMPDIR --env TEMPDIR --rwx "$TMPDIR")
+fi
 
 # Config files/directories
 config_paths=(
@@ -231,15 +247,20 @@ config_paths=(
     /etc/gai.conf
 
     # SSL / TLS certificates (excluding /etc/ssl/private)
+    /etc/ssl/openssl.cnf
     /etc/ssl/certs
-    /etc/pki
+    /etc/ssl/ca-bundle.pem  # Used under Tumbleweed
     /etc/ca-certificates
+    /etc/pki
+    /var/lib/ca-certificates/pem  # Used under Tumbleweed
+    /var/lib/ca-certificates/ca-bundle.pem  # Used under Tumbleweed
 
     # Audio
     /etc/alsa
     /etc/pipewire
 
-    # Fonts
+    # Misc
+    /etc/magic
     /etc/fonts
 
     # Git
@@ -250,15 +271,20 @@ for path in "${config_paths[@]}"; do
     [[ -e $path ]] && args+=(--ro "$path")
 done
 
+# Top-level directory for development
+[[ $PROJECTS ]] && args+=(--rox "$PROJECTS")
+
 # C/C++ development
 [[ $SOURCES ]] && args+=(--rwx "$SOURCES")
 [[ $BUILD_DIR ]] && args+=(--rwx "$BUILD_DIR")
 [[ $CCACHE_DIR ]] && args+=(--rw "$CCACHE_DIR")
 
 # Go development
-args+=(--rwx "${GOPATH:-$HOME/.go}")
-[[ $GOCACHE ]] && args+=(--rw "$GOCACHE")
-[[ $GOMODCACHE ]] && args+=(--rw "$GOMODCACHE")
+gopath=${GOPATH:-$HOME/.go}
+gocache=${GOCACHE:-$HOME/.cache/go-build}
+[[ -e $gopath ]] && args+=(--rwx "$gopath")
+[[ -e $gocache ]] && args+=(--rw "$gocache")
+[[ -e $GOMODCACHE ]] && args+=(--rw "$GOMODCACHE")
 
 # Rust development
 rustup_home=${RUSTUP_HOME:-$HOME/.rustup}
@@ -283,7 +309,19 @@ args+=(--rw "${NPM_CONFIG_CACHE:-$HOME/.npm}")
 # openQA development
 if [[ $OPENQA_BASEDIR ]]; then
     args+=(--rwx "$OPENQA_BASEDIR")
-    [[ -e /run/postgresql ]] && args+=(--unix /run/postgresql)
+    [[ -e /dev/kvm ]] && args+=(--rw /dev/kvm)
+    for pg in /run/postgresql /dev/shm/tpg; do
+        [[ -e $pg ]] && args+=(--unix "$pg")
+    done
+fi
+
+# Allow using WINE via distinct prefix
+wineprefix=${WINEPREFIX:-$HOME/.wine}
+if [[ -d $wineprefix ]]; then
+    export WINEPREFIX=$wineprefix-landrun-dev
+    tmpdir=/tmp/.wine-$UID
+    mkdir -p "$WINEPREFIX" "$tmpdir"
+    args+=(--rwx "$WINEPREFIX" --rwx "$tmpdir")
 fi
 
 # Allow using OpenCode
