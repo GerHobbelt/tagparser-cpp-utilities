@@ -4,10 +4,10 @@ set -e
 # Allow overriding the landrun executable, support dry-run via LANDRUN=echo
 bin=${LANDRUN:-landrun}
 
-# Install via `go install` if not present but GOPATH is set
-if ! [[ -e /usr/bin/$bin ]] && [[ $bin == landrun ]] && [[ $GOPATH ]]; then
-    go install github.com/zouuup/landrun/cmd/landrun@latest
-    bin=$GOPATH/bin/$bin
+# Install via `go install` if Go is installed
+if ! [[ -e /usr/bin/$bin ]] && [[ $bin == landrun ]] && [[ -e /usr/bin/go ]]; then
+    /usr/bin/go install github.com/zouuup/landrun/cmd/landrun@latest
+    bin=${GOPATH:-$HOME/.go}/bin/$bin
 fi
 
 # Allow printing help and version
@@ -74,6 +74,11 @@ args=(
     --ro /var/lib/ca-certificates/pem  # Used under Tumbleweed
     --ro /var/lib/ca-certificates/ca-bundle.pem  # Used under Tumbleweed
 
+    # ld.so
+    --ro /etc/ld.so.conf
+    --ro /etc/ld.so.conf.d
+    --ro /etc/ld.so.cache
+
     # Audio
     --ro /etc/alsa
     --ro /etc/pipewire
@@ -110,6 +115,7 @@ args=(
     --rwx "$SOURCES"
     --rwx "$BUILD_DIR"
     --rw "$CCACHE_DIR"
+    --ro "$QT_GIT_REPOS_DIR"
 
     # Go development
     --rwx "$PROJECTS"/go
@@ -174,11 +180,18 @@ args=(
     --env XDG_CURRENT_DESKTOP
     --env XDG_SESSION_DESKTOP
     --env FT2_SUBPIXEL_HINTING
+    --env VK_DRIVER_FILES
 
-    # Qt applications
+    # Qt applications (https://doc.qt.io/qt-6/qpa.html, https://doc.qt.io/qt-6/qtquick-visualcanvas-scenegraph-renderer.html)
     --env QT_QPA_PLATFORM
     --env QT_WAYLAND_RECONNECT
     --env QT_QUICK_CONTROLS_STYLE
+    --env QT_QUICK_BACKEND
+    --env QSG_INFO
+    --env QSG_VISUALIZE
+    --env QSG_RHI_BACKEND
+    --env QSG_RHI_DEBUG_LAYER
+    --env QSG_RHI_PREFER_SOFTWARE_RENDERER
 
     # GTK applications
     --env GTK_USE_PORTAL
@@ -218,6 +231,9 @@ args=(
     --env PKG_CONFIG_PATH
     --env PKG_CONFIG_SYSROOT_DIR
     --env PKG_CONFIG_LIBDIR
+
+    # Qt C/C++ development
+    --env QT_GIT_REPOS_DIR
 
     # Android C/C++ development environment
     --env ANDROID_HOME
@@ -306,9 +322,12 @@ args=(
     --env OPENQA_BASEDIR
     --env OPENQA_CONFIG
     --env OPENQA_LOCAL_CODE
+    --env OPENQA_CHECKOUT
     --env OPENQA_CODEBASE
     --env OPENQA_BASE_PORT
-    --env NOT_HEADLESS=1
+    --env OPENQA_TEST_TIMEOUT_DISABLE
+    --env NOT_HEADLESS
+    --env OUTPUT_CHECK
     --env TEST_PG
 
     # AI keys
