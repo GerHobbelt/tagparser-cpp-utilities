@@ -124,6 +124,7 @@ args=(
     --rw "$GOMODCACHE"
 
     # Rust development
+    --rwx /opt/rust # to use AUR package mingw-w64-rust
     --rwx "$PROJECTS"/rust
     --rwx "${RUSTUP_HOME:-$HOME/.rustup}"
     --rwx "${CARGO_HOME:-$HOME/.cargo}"
@@ -367,6 +368,7 @@ if [[ -d $wineprefix ]]; then
     export WINEPREFIX=$wineprefix-landrun-dev
     tmpdir=/tmp/.wine-$UID
     mkdir -p "$WINEPREFIX" "$tmpdir"
+    chmod 700 "$tmpdir"
     args+=(--rwx "$WINEPREFIX" --rwx "$tmpdir")
 fi
 
